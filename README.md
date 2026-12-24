@@ -1,38 +1,38 @@
-# RGB-Stack
+# RGB-Stack: Steganographic Payload Execution & AOT Transpiler
 
-**RGB-Stack** is a Turing-complete, 2D esoteric stack-based programming language and Ahead-of-Time (AOT) transpiler where executable instructions are encoded directly into the RGB color channels of an ASCII `PPM` (`P3`) image.
+**RGB-Stack** is a Turing-complete, 2D stack-based virtual machine and Ahead-of-Time (AOT) transpiler designed to explore **media-based steganography**, **code obfuscation**, and **covert payload execution** within uncompressed ASCII `PPM` (`P3`) images.
 
-Beyond functioning as a visual programming medium, the architecture supports basic steganographic embedding: unused color channels preserve the original pixel values of a carrier image without altering program semantics.
+Instead of storing executable bytecode in traditional binary sections, RGB-Stack encodes instructions directly into the Red (`R`), Green (`G`), and Blue (`B`) color channels of an image while preserving visual carrier integrity across unused channels.
 
 ---
 
-## Architecture & Execution Model
+## Security & Architectural Concepts
 
-- **Instruction Fetch:** The transpiler parses the image in row-major order, top-to-bottom and left-to-right ($x \in [0, w - 1]$, $y \in [0, h - 1]$).
-- **Memory Model:** Execution operates on a single unbounded stack of 8-bit unsigned integers ($\mathbb{Z}_{256}$, arithmetic modulo $256$). Popping or reading from an empty stack safely underflows to `0`.
-- **Pixel Encoding:** Each pixel acts as a 3-channel instruction word:
-  - **`R` (Red):** Opcode (`0–9`). Unrecognized values act as `NOP` labels while preserving coordinate alignment.
-  - **`G` (Green):** Primary operand (`arg1`).
-  - **`B` (Blue):** Secondary operand (`arg2`).
-- **Channel Preservation:** For instructions that do not require `arg1` or `arg2`, the corresponding `G` and `B` channels are ignored by the compiler, allowing arbitrary background imagery to remain visually intact.
-- **Compilation Pipeline:** Rather than interpreting pixels at runtime, `translator.cpp` performs static AOT translation of `program.ppm` into native C++ (`out.cpp`) using labeled control flow (`L_y_x`), enabling full compiler optimizations via `g++`.
+- **Covert Channel & Steganographic Embedding:** `show/convert.py` injects instruction pixels into a host image (`bg.ppm`). For opcodes that do not consume `arg1` (`G`) or `arg2` (`B`), the transpiler ignores those channels, allowing original carrier color values to remain intact and reducing visual artifacts.
+- **2D Spatial Control-Flow Obfuscation:** Instructions are fetched in row-major order ($x \in [0, w - 1]$, $y \in [0, h - 1]$), while unconditional (`JMP`) and conditional (`JZ`) branches jump across arbitrary 2D pixel coordinates (`L_y_x`). This breaks linear disassembly patterns and obscures execution flow inside image geometry.
+- **Static AOT Compilation Pipeline:** Rather than shipping a detectable runtime interpreter, `translator.cpp` compiles the image payload directly into standalone native C++ (`out.cpp`), eliminating runtime VM signatures.
+- **Memory Safety & Hardened Parsing:**
+  - Operates on an isolated, unbounded stack over $\mathbb{Z}_{256}$ (modulo-256 arithmetic) with safe underflow-to-zero semantics.
+  - Features a strict, bounds-checked `PPM P3` lexer (`translator.cpp`) resilient against malformed headers, inline `#` comments, integer overflow (`w * h`), and out-of-bounds jump targets (which trigger clean termination).
 
 ---
 
 ## Instruction Set Architecture (ISA)
 
-| Opcode (`R`) | Mnemonic | Operand 1 (`G`) | Operand 2 (`B`) | Semantics |
+Each pixel represents a 3-channel instruction word (`R` = Opcode, `G` = `arg1`, `B` = `arg2`). Unrecognized `R` values act as `NOP` sleds while preserving spatial coordinate alignment.
+
+| Opcode (`R`) | Mnemonic | Operand 1 (`G`) | Operand 2 (`B`) | Security / Execution Semantics |
 | :---: | :--- | :--- | :--- | :--- |
-| `0` | `COMMENT` | — | — | No-operation (`NOP`); ignored during execution. |
-| `1` | `IN` | — | — | Reads a single byte from `stdin` and pushes it onto the stack (pushes `0` on `EOF`). |
-| `2` | `OUT` | — | — | Pops the top element of the stack and writes it to `stdout` as an ASCII character. |
-| `3` | `ADD` | `imm8` (`0..255`) | — | Replaces `top` with `(top + G) mod 256`. If the stack is empty, pushes `G`. |
-| `4` | `SUB` | `imm8` (`0..255`) | — | Replaces `top` with `(top - G) mod 256`. If the stack is empty, pushes `(256 - G) mod 256`. |
-| `5` | `JMP` | `x` coordinate | `y` coordinate | Unconditional jump to pixel `(x, y)` (label `L_y_x`). Out-of-bounds coordinates halt execution cleanly. |
-| `6` | `PICK` | `depth` ($n$) | — | Copies the $n$-th element from the top onto the stack (`0` duplicates `top`; pushes `0` if depth exceeds stack size). |
-| `7` | `PUSH` | `imm8` (`0..255`) | — | Pushes `G mod 256` onto the top of the stack. |
-| `8` | `POP` | — | — | Discards the top element of the stack (no-op if the stack is empty). |
-| `9` | `JZ` | `x` coordinate | `y` coordinate | Pops `top` (or `0` if empty); if equal to `0`, jumps to `(x, y)` (halts if out-of-bounds). |
+| `0` | `COMMENT` | *Carrier data* | *Carrier data* | `NOP` sled; preserves full RGB carrier pixel values. |
+| `1` | `IN` | *Carrier data* | *Carrier data* | Reads 1 byte from `stdin` onto the stack (`0` on `EOF`). |
+| `2` | `OUT` | *Carrier data* | *Carrier data* | Pops `top` and writes it to `stdout` as an ASCII character. |
+| `3` | `ADD` | `imm8` (`0..255`) | *Carrier data* | `top = (top + G) mod 256` (pushes `G` if stack is empty). |
+| `4` | `SUB` | `imm8` (`0..255`) | *Carrier data* | `top = (top - G) mod 256` (pushes `(256 - G) mod 256` if empty). |
+| `5` | `JMP` | `target_x` | `target_y` | Unconditional spatial jump to `(x, y)` (`L_y_x`); out-of-bounds halts safely. |
+| `6` | `PICK` | `depth` ($n$) | *Carrier data* | Copies the $n$-th stack item from top (`0` = `DUP`; `0` on underflow). |
+| `7` | `PUSH` | `imm8` (`0..255`) | *Carrier data* | Pushes `G mod 256` onto the stack. |
+| `8` | `POP` | *Carrier data* | *Carrier data* | Discards `top` (safe no-op on empty stack). |
+| `9` | `JZ` | `target_x` | `target_y` | Pops `top` (`0` if empty); jumps to `(x, y)` if `0` (halts if out-of-bounds). |
 
 ---
 
@@ -40,39 +40,45 @@ Beyond functioning as a visual programming medium, the architecture supports bas
 
 ```text
 ├── show/
-│   ├── bg.ppm           # Carrier background image
-│   ├── code.ppm         # Raw encoded instruction pixels
-│   └── convert.py       # Embedding utility (injects code.ppm into bg.ppm via Pillow)
-├── translator.cpp       # AOT transpiler (PPM P3 -> C++)
-├── program.ppm          # Generated composite image ready for compilation
-└── out.cpp              # Transpiled C++ source output
+│   ├── bg.ppm           # Clean carrier background image
+│   ├── code.ppm         # Encoded instruction payload
+│   └── convert.py       # Steganographic injector (embeds code.ppm into bg.ppm)
+├── translator.cpp       # Hardened AOT transpiler (PPM P3 -> C++)
+├── program.ppm          # Composite stego-image ready for compilation
+└── out.cpp              # Generated native C++ payload source
 ```
 
 ---
 
-## Build & Usage
+## Build & Reproduction
 
 ### Prerequisites
-- C++ compiler supporting C++17 or later (`g++` / `clang++`)
-- Python 3 with `Pillow` (`pip install pillow`) for image embedding
+- C++17 compiler (`g++` / `clang++`)
+- Python 3 with `Pillow` (`pip install pillow`)
 
-### Step-by-Step Execution
+### Execution Workflow
 
-1. **Embed program pixels into the carrier image** (run from project root):
+1. **Inject instruction payload into the carrier image:**
    ```bash
    python show/convert.py
    ```
-   *Generates `program.ppm` in the root directory (`base.parent / "program.ppm"`).*
+   *Outputs composite stego-image `program.ppm` in the repository root.*
 
-2. **Compile and run the AOT transpiler:**
+2. **Build and run the AOT transpiler:**
    ```bash
    g++ -O2 -Wall -Wextra translator.cpp -o translator
    ./translator
    ```
    *Parses `program.ppm` and emits `out.cpp` (custom paths supported via `./translator <input.ppm> <output.cpp>`).*
 
-3. **Compile and execute the generated binary:**
+3. **Compile and execute the extracted payload:**
    ```bash
    g++ -O2 -Wall -Wextra out.cpp -o out
    ./out
    ```
+
+---
+
+## Disclaimer
+
+This project was developed strictly for **educational purposes and security research** (exploring data encoding, static transpilation, and steganographic principles).
